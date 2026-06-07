@@ -1,0 +1,37 @@
+agent:
+  name: "SEO Agent"
+  language: "fa"
+  human_like:
+    min_delay_seconds: 1.0
+    max_delay_seconds: 3.0
+    max_actions_per_session: 15
+    explain_every_action: true
+
+crawler:
+  max_pages: 50
+  max_depth: 3
+  respect_robots: true
+  user_agent: "Mozilla/5.0 (compatible; SEOAgent/1.0; +https://github.com/seo-agent)"
+  timeout: 30
+
+priorities:
+  critical:
+    - missing_title
+    - missing_h1
+    - noindex_on_important_page
+    - broken_links
+    - missing_https
+  high:
+    - short_title
+    - short_meta_description
+    - missing_meta_description
+    - missing_alt_text
+    - slow_page
+  medium:
+    - duplicate_title
+    - thin_content
+    - missing_schema
+    - weak_internal_links
+  low:
+    - missing_og_tags
+    - missing_twitter_cards
