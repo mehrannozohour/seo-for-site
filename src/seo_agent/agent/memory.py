@@ -1,4 +1,5 @@
 import json
+import logging
 import random
 import sqlite3
 import time
@@ -7,6 +8,8 @@ from pathlib import Path
 
 from seo_agent.config import get_settings
 from seo_agent.models import AuditResult
+
+logger = logging.getLogger(__name__)
 
 
 class AgentMemory:
@@ -19,27 +22,31 @@ class AgentMemory:
         self._init_db()
 
     def _init_db(self) -> None:
-        with sqlite3.connect(self.db_path) as conn:
-            conn.executescript("""
-                CREATE TABLE IF NOT EXISTS audits (
-                    id INTEGER PRIMARY KEY AUTOINCREMENT,
-                    site_url TEXT NOT NULL,
-                    score REAL,
-                    pages_crawled INTEGER,
-                    issues_count INTEGER,
-                    created_at TEXT NOT NULL
-                );
-                CREATE TABLE IF NOT EXISTS audit_details (
-                    audit_id INTEGER,
-                    data TEXT NOT NULL,
-                    FOREIGN KEY (audit_id) REFERENCES audits(id)
-                );
-                CREATE TABLE IF NOT EXISTS site_notes (
-                    site_url TEXT PRIMARY KEY,
-                    notes TEXT,
-                    last_visit TEXT
-                );
-            """)
+        try:
+            with sqlite3.connect(self.db_path) as conn:
+                conn.executescript("""
+                    CREATE TABLE IF NOT EXISTS audits (
+                        id INTEGER PRIMARY KEY AUTOINCREMENT,
+                        site_url TEXT NOT NULL,
+                        score REAL,
+                        pages_crawled INTEGER,
+                        issues_count INTEGER,
+                        created_at TEXT NOT NULL
+                    );
+                    CREATE TABLE IF NOT EXISTS audit_details (
+                        audit_id INTEGER,
+                        data TEXT NOT NULL,
+                        FOREIGN KEY (audit_id) REFERENCES audits(id)
+                    );
+                    CREATE TABLE IF NOT EXISTS site_notes (
+                        site_url TEXT PRIMARY KEY,
+                        notes TEXT,
+                        last_visit TEXT
+                    );
+                """)
+        except sqlite3.Error as exc:
+            logger.error("Failed to initialize database at %s: %s", self.db_path, exc)
+            raise
 
     def save_audit(self, result: AuditResult) -> int:
         now = datetime.now(timezone.utc).isoformat()
@@ -75,15 +82,22 @@ class AgentMemory:
                    ON CONFLICT(site_url) DO UPDATE SET last_visit=excluded.last_visit""",
                 (result.site_url, "", now),
             )
-            return audit_id or 0
+            if audit_id is None:
+                logger.error("INSERT returned no lastrowid for audit of %s", result.site_url)
+                return 0
+            return audit_id
 
     def get_history(self, site_url: str, limit: int = 5) -> list[dict]:
-        with sqlite3.connect(self.db_path) as conn:
-            rows = conn.execute(
-                """SELECT id, score, pages_crawled, issues_count, created_at
-                   FROM audits WHERE site_url = ? ORDER BY created_at DESC LIMIT ?""",
-                (site_url, limit),
-            ).fetchall()
+        try:
+            with sqlite3.connect(self.db_path) as conn:
+                rows = conn.execute(
+                    """SELECT id, score, pages_crawled, issues_count, created_at
+                       FROM audits WHERE site_url = ? ORDER BY created_at DESC LIMIT ?""",
+                    (site_url, limit),
+                ).fetchall()
+        except sqlite3.Error as exc:
+            logger.error("Failed to read audit history for %s: %s", site_url, exc)
+            return []
         return [
             {
                 "id": r[0],

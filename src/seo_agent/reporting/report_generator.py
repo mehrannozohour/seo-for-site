@@ -1,9 +1,12 @@
 import json
+import logging
 from datetime import datetime, timezone
 from pathlib import Path
 
 from seo_agent.config import get_settings
 from seo_agent.models import AuditResult
+
+logger = logging.getLogger(__name__)
 
 
 class ReportGenerator:
@@ -19,13 +22,21 @@ class ReportGenerator:
         path = self.output_dir / filename
 
         content = self._build_markdown(result, strategy)
-        path.write_text(content, encoding="utf-8")
+        try:
+            path.write_text(content, encoding="utf-8")
+        except OSError as exc:
+            logger.error("Failed to write markdown report to %s: %s", path, exc)
+            raise
 
         json_path = path.with_suffix(".json")
-        json_path.write_text(
-            json.dumps(self._to_dict(result), ensure_ascii=False, indent=2),
-            encoding="utf-8",
-        )
+        try:
+            json_path.write_text(
+                json.dumps(self._to_dict(result), ensure_ascii=False, indent=2),
+                encoding="utf-8",
+            )
+        except OSError as exc:
+            logger.error("Failed to write JSON report to %s: %s", json_path, exc)
+            raise
         return path
 
     def _build_markdown(self, result: AuditResult, strategy: str) -> str:

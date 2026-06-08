@@ -1,5 +1,9 @@
+import logging
+
 from seo_agent.config import get_settings
 from seo_agent.models import AuditResult
+
+logger = logging.getLogger(__name__)
 
 
 class AIAdvisor:
@@ -91,6 +95,11 @@ Keep it conversational, like talking to a client."""
             )
             return response.choices[0].message.content or self._fallback_strategy(result)
         except Exception:
+            logger.warning(
+                "OpenAI strategy generation failed for %s, using fallback",
+                result.site_url,
+                exc_info=True,
+            )
             return self._fallback_strategy(result)
 
     def suggest_title(self, page_url: str, current_title: str, content_preview: str) -> str:
@@ -114,6 +123,9 @@ Keep it conversational, like talking to a client."""
             )
             return response.choices[0].message.content or ""
         except Exception:
+            logger.warning(
+                "OpenAI title suggestion failed for %s", page_url, exc_info=True
+            )
             return "خطا در تولید پیشنهاد — title دستی بنویسید"
 
     def _fallback_strategy(self, result: AuditResult) -> str:
