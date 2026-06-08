@@ -1,3 +1,4 @@
+import logging
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Callable
@@ -14,7 +15,7 @@ from seo_agent.crawler.site_crawler import SiteCrawler
 from seo_agent.models import AuditResult
 from seo_agent.reporting.report_generator import ReportGenerator
 
-
+logger = logging.getLogger(__name__)
 console = Console()
 
 
@@ -71,7 +72,11 @@ class SEOAgent:
 
         status(self.behavior.thinking_message())
 
-        crawler = SiteCrawler(site_url, max_pages=max_pages)
+        try:
+            crawler = SiteCrawler(site_url, max_pages=max_pages)
+        except Exception as exc:
+            logger.error("Failed to initialize crawler for %s: %s", site_url, exc, exc_info=True)
+            raise RuntimeError(f"Could not initialize crawl for {site_url}: {exc}") from exc
 
         if quiet:
             def on_page(page, current, total):
@@ -95,6 +100,9 @@ class SEOAgent:
                 pages = crawler.crawl(on_page=on_page)
                 progress.update(task, description=f"Crawled {len(pages)} pages")
 
+        if not pages:
+            logger.warning("No pages crawled for %s", site_url)
+
         if not quiet:
             self.behavior.pause()
         status("دارم robots.txt و sitemap رو چک می‌کنم...")
@@ -108,7 +116,11 @@ class SEOAgent:
             site_url, pages, robots_info, sitemap_info
         )
 
-        audit_id = self.memory.save_audit(result)
+        try:
+            audit_id = self.memory.save_audit(result)
+        except Exception as exc:
+            logger.error("Failed to save audit to database: %s", exc, exc_info=True)
+            audit_id = 0
         trend = self.memory.get_score_trend(site_url)
 
         status("دارم استراتژی SEO رو آماده می‌کنم...")
@@ -121,10 +133,15 @@ class SEOAgent:
             self._print_results(result, trend, robots_info, sitemap_info)
 
         if save_report:
-            report_path = self.reporter.save(result, strategy)
-            result.report_path = str(report_path)
-            if not quiet:
-                console.print(f"\n[green]📄 گزارش ذخیره شد:[/green] {report_path}")
+            try:
+                report_path = self.reporter.save(result, strategy)
+                result.report_path = str(report_path)
+                if not quiet:
+                    console.print(f"\n[green]📄 گزارش ذخیره شد:[/green] {report_path}")
+            except OSError as exc:
+                logger.error("Failed to save report: %s", exc, exc_info=True)
+                if not quiet:
+                    console.print(f"\n[red]خطا در ذخیره گزارش:[/red] {exc}")
 
         if not quiet:
             console.print(f"[dim]Audit ID: {audit_id} | {trend}[/dim]")

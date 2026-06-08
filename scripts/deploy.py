@@ -59,7 +59,11 @@ def main() -> None:
     client = paramiko.SSHClient()
     client.set_missing_host_key_policy(paramiko.AutoAddPolicy())
     print(f"Connecting to {USER}@{HOST}...")
-    client.connect(HOST, username=USER, password=PASSWORD, timeout=30)
+    try:
+        client.connect(HOST, username=USER, password=PASSWORD, timeout=30)
+    except Exception as exc:
+        print(f"SSH connection failed: {exc}", file=sys.stderr)
+        sys.exit(1)
 
     run(client, f"mkdir -p {REMOTE_DIR}/data/reports")
     run(client, "uname -a && python3 --version 2>/dev/null || python --version")
@@ -67,7 +71,13 @@ def main() -> None:
     sftp = client.open_sftp()
     upload_project(sftp)
 
-    env_content = (LOCAL_ROOT / ".env").read_text(encoding="utf-8")
+    env_file = LOCAL_ROOT / ".env"
+    if not env_file.exists():
+        print(f"ERROR: {env_file} not found — create it from .env.example", file=sys.stderr)
+        sftp.close()
+        client.close()
+        sys.exit(1)
+    env_content = env_file.read_text(encoding="utf-8")
     with sftp.file(f"{REMOTE_DIR}/.env", "w") as f:
         f.write(env_content)
     sftp.chmod(f"{REMOTE_DIR}/.env", stat.S_IRUSR | stat.S_IWUSR)

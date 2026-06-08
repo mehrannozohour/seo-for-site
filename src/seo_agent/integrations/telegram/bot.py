@@ -322,7 +322,7 @@ async def _safe_edit(message, text: str) -> None:
     try:
         await message.edit_text(text[:4000])
     except Exception:
-        pass
+        logger.debug("Failed to edit Telegram message", exc_info=True)
 
 
 async def cancel(update: Update, context: ContextTypes.DEFAULT_TYPE) -> int:

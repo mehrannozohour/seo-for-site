@@ -1,3 +1,4 @@
+import logging
 import re
 import time
 import random
@@ -9,6 +10,8 @@ from bs4 import BeautifulSoup
 
 from seo_agent.config import get_settings
 from seo_agent.models import PageData
+
+logger = logging.getLogger(__name__)
 
 
 class SiteCrawler:
@@ -40,6 +43,7 @@ class SiteCrawler:
             self._robots.set_url(robots_url)
             self._robots.read()
         except Exception:
+            logger.warning("Failed to load robots.txt from %s", robots_url, exc_info=True)
             self._robots = None
 
     def _can_fetch(self, url: str) -> bool:
@@ -48,6 +52,7 @@ class SiteCrawler:
         try:
             return self._robots.can_fetch(self.user_agent, url)
         except Exception:
+            logger.warning("Error checking robots.txt for %s", url, exc_info=True)
             return True
 
     def _normalize_url(self, url: str) -> str:
@@ -206,7 +211,18 @@ class SiteCrawler:
                             if link not in self._visited and link not in queue:
                                 queue.append(link)
 
-                except Exception:
+                except httpx.TimeoutException:
+                    logger.warning("Timeout fetching %s", normalized)
+                    self._pages.append(
+                        PageData(url=normalized, status_code=0)
+                    )
+                except httpx.HTTPError as exc:
+                    logger.warning("HTTP error fetching %s: %s", normalized, exc)
+                    self._pages.append(
+                        PageData(url=normalized, status_code=0)
+                    )
+                except Exception as exc:
+                    logger.error("Unexpected error crawling %s: %s", normalized, exc, exc_info=True)
                     self._pages.append(
                         PageData(url=normalized, status_code=0)
                     )
@@ -223,8 +239,12 @@ class SiteCrawler:
                     "url": robots_url,
                     "content": resp.text[:2000] if resp.status_code == 200 else "",
                 }
-        except Exception:
-            return {"exists": False, "url": robots_url, "content": ""}
+        except httpx.TimeoutException:
+            logger.warning("Timeout checking robots.txt at %s", robots_url)
+            return {"exists": False, "url": robots_url, "content": "", "error": "timeout"}
+        except Exception as exc:
+            logger.warning("Error checking robots.txt at %s: %s", robots_url, exc)
+            return {"exists": False, "url": robots_url, "content": "", "error": str(exc)}
 
     def check_sitemap(self) -> dict:
         candidates = [
@@ -238,6 +258,10 @@ class SiteCrawler:
                     if resp.status_code == 200 and "xml" in resp.headers.get("content-type", ""):
                         url_count = resp.text.count("<loc>")
                         return {"exists": True, "url": url, "url_count": url_count}
-            except Exception:
+            except httpx.TimeoutException:
+                logger.warning("Timeout checking sitemap at %s", url)
+                continue
+            except Exception as exc:
+                logger.warning("Error checking sitemap at %s: %s", url, exc)
                 continue
         return {"exists": False, "url": candidates[0], "url_count": 0}
