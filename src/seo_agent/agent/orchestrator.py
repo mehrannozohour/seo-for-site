@@ -1,5 +1,4 @@
 from dataclasses import dataclass
-from pathlib import Path
 from typing import Callable
 
 from rich.console import Console
@@ -13,6 +12,7 @@ from seo_agent.analyzer.seo_analyzer import SEOAnalyzer
 from seo_agent.crawler.site_crawler import SiteCrawler
 from seo_agent.models import AuditResult
 from seo_agent.reporting.report_generator import ReportGenerator
+from seo_agent.utils import SEVERITY_COLORS, count_issues_by_severity, normalize_url
 
 
 console = Console()
@@ -130,11 +130,9 @@ class SEOAgent:
             console.print(f"[dim]Audit ID: {audit_id} | {trend}[/dim]")
         return result
 
-    def _normalize_url(self, url: str) -> str:
-        url = url.strip()
-        if not url.startswith(("http://", "https://")):
-            url = f"https://{url}"
-        return url.rstrip("/")
+    @staticmethod
+    def _normalize_url(url: str) -> str:
+        return normalize_url(url)
 
     def _print_results(
         self,
@@ -156,9 +154,7 @@ class SEOAgent:
             title="نتیجه Audit",
         ))
 
-        severity_counts = {}
-        for issue in result.issues:
-            severity_counts[issue.severity.value] = severity_counts.get(issue.severity.value, 0) + 1
+        severity_counts = count_issues_by_severity(result.issues)
 
         if severity_counts:
             table = Table(title="خلاصه مشکلات")
@@ -166,7 +162,7 @@ class SEOAgent:
             table.add_column("Count")
             for sev in ["critical", "high", "medium", "low"]:
                 if sev in severity_counts:
-                    color = {"critical": "red", "high": "yellow", "medium": "blue", "low": "dim"}.get(sev, "")
+                    color = SEVERITY_COLORS.get(sev, "")
                     table.add_row(f"[{color}]{sev}[/{color}]", str(severity_counts[sev]))
             console.print(table)
 

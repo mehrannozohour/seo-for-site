@@ -9,6 +9,7 @@ from bs4 import BeautifulSoup
 
 from seo_agent.config import get_settings
 from seo_agent.models import PageData
+from seo_agent.utils import normalize_url
 
 
 class SiteCrawler:
@@ -50,29 +51,30 @@ class SiteCrawler:
         except Exception:
             return True
 
-    def _normalize_url(self, url: str) -> str:
-        parsed = urlparse(url)
-        path = parsed.path.rstrip("/") or "/"
-        normalized = f"{parsed.scheme}://{parsed.netloc}{path}"
-        if parsed.query:
-            normalized += f"?{parsed.query}"
-        return normalized
+    @staticmethod
+    def _normalize_url(url: str) -> str:
+        return normalize_url(url)
 
     def _is_internal(self, url: str) -> bool:
         parsed = urlparse(url)
         return parsed.netloc == self.domain or parsed.netloc == ""
 
-    def _extract_links(self, soup: BeautifulSoup, current_url: str) -> list[str]:
-        links = []
+    def _classify_links(
+        self, soup: BeautifulSoup, current_url: str,
+    ) -> tuple[list[str], list[str]]:
+        """Split all <a> links into (internal, external) lists."""
+        internal: list[str] = []
+        external: list[str] = []
         for tag in soup.find_all("a", href=True):
             href = tag["href"].strip()
             if href.startswith(("#", "mailto:", "tel:", "javascript:")):
                 continue
             absolute = urljoin(current_url, href)
-            parsed = urlparse(absolute)
-            if parsed.netloc == self.domain:
-                links.append(self._normalize_url(absolute))
-        return links
+            if self._is_internal(absolute):
+                internal.append(absolute)
+            else:
+                external.append(absolute)
+        return internal, external
 
     def _parse_page(self, url: str, html: str, status: int, load_ms: float) -> PageData:
         soup = BeautifulSoup(html, "lxml")
@@ -114,14 +116,7 @@ class SiteCrawler:
                 "alt": img.get("alt", ""),
             })
 
-        internal_links = []
-        external_links = []
-        for tag in soup.find_all("a", href=True):
-            href = urljoin(url, tag["href"])
-            if self._is_internal(href):
-                internal_links.append(href)
-            else:
-                external_links.append(href)
+        internal_links, external_links = self._classify_links(soup, url)
 
         for script in soup(["script", "style", "nav", "footer", "header"]):
             script.decompose()
@@ -162,14 +157,7 @@ class SiteCrawler:
         self._visited = set()
         self._pages = []
 
-        headers = {"User-Agent": self.user_agent}
-
-        with httpx.Client(
-            headers=headers,
-            follow_redirects=True,
-            timeout=self.timeout,
-            verify=True,
-        ) as client:
+        with self._make_client() as client:
             while queue and len(self._pages) < self.max_pages:
                 url = queue.pop(0)
                 normalized = self._normalize_url(url)
@@ -199,12 +187,13 @@ class SiteCrawler:
                         on_page(page, len(self._pages), self.max_pages)
 
                     if response.status_code == 200:
-                        new_links = self._extract_links(
+                        new_internal, _ = self._classify_links(
                             BeautifulSoup(response.text, "lxml"), normalized
                         )
-                        for link in new_links:
-                            if link not in self._visited and link not in queue:
-                                queue.append(link)
+                        for link in new_internal:
+                            norm_link = self._normalize_url(link)
+                            if norm_link not in self._visited and norm_link not in queue:
+                                queue.append(norm_link)
 
                 except Exception:
                     self._pages.append(
@@ -213,10 +202,18 @@ class SiteCrawler:
 
         return self._pages
 
+    def _make_client(self, timeout: int | None = None) -> httpx.Client:
+        return httpx.Client(
+            headers={"User-Agent": self.user_agent},
+            follow_redirects=True,
+            timeout=timeout or self.timeout,
+            verify=True,
+        )
+
     def check_robots_txt(self) -> dict:
         robots_url = f"{self.scheme}://{self.domain}/robots.txt"
         try:
-            with httpx.Client(timeout=10) as client:
+            with self._make_client(timeout=10) as client:
                 resp = client.get(robots_url)
                 return {
                     "exists": resp.status_code == 200,
@@ -231,13 +228,16 @@ class SiteCrawler:
             f"{self.scheme}://{self.domain}/sitemap.xml",
             f"{self.scheme}://{self.domain}/sitemap_index.xml",
         ]
-        for url in candidates:
-            try:
-                with httpx.Client(timeout=10) as client:
-                    resp = client.get(url)
-                    if resp.status_code == 200 and "xml" in resp.headers.get("content-type", ""):
-                        url_count = resp.text.count("<loc>")
-                        return {"exists": True, "url": url, "url_count": url_count}
-            except Exception:
-                continue
+        try:
+            with self._make_client(timeout=10) as client:
+                for url in candidates:
+                    try:
+                        resp = client.get(url)
+                        if resp.status_code == 200 and "xml" in resp.headers.get("content-type", ""):
+                            url_count = resp.text.count("<loc>")
+                            return {"exists": True, "url": url, "url_count": url_count}
+                    except Exception:
+                        continue
+        except Exception:
+            pass
         return {"exists": False, "url": candidates[0], "url_count": 0}
