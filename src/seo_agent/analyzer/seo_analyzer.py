@@ -7,6 +7,7 @@ from seo_agent.models import (
     SEOIssue,
     Severity,
 )
+from seo_agent.utils import SEVERITY_ORDER
 
 
 class SEOAnalyzer:
@@ -15,6 +16,33 @@ class SEOAnalyzer:
     META_MIN = 120
     META_MAX = 160
     THIN_CONTENT_WORDS = 300
+
+    @staticmethod
+    def _make_issue(
+        issue_id: str,
+        category: IssueCategory,
+        severity: Severity,
+        page_url: str,
+        message: str,
+        recommendation: str,
+        why: str = "",
+        rule_id: str | None = None,
+    ) -> SEOIssue:
+        """Build an SEOIssue, optionally enriching fix/why from the knowledge base."""
+        if rule_id:
+            rule = get_rule_by_id(rule_id)
+            if rule:
+                recommendation = rule["fix"]
+                why = rule["why"]
+        return SEOIssue(
+            id=issue_id,
+            category=category,
+            severity=severity,
+            page_url=page_url,
+            message=message,
+            recommendation=recommendation,
+            why=why,
+        )
 
     def analyze_site(
         self,
@@ -49,39 +77,21 @@ class SEOAnalyzer:
         issues = []
 
         if not site_url.startswith("https"):
-            rule = get_rule_by_id("https")
-            issues.append(SEOIssue(
-                id="missing_https",
-                category=IssueCategory.TECHNICAL,
-                severity=Severity.CRITICAL,
-                page_url=site_url,
-                message="سایت HTTPS نیست",
-                recommendation=rule["fix"] if rule else "SSL نصب کنید",
-                why=rule["why"] if rule else "",
+            issues.append(self._make_issue(
+                "missing_https", IssueCategory.TECHNICAL, Severity.CRITICAL,
+                site_url, "سایت HTTPS نیست", "SSL نصب کنید", rule_id="https",
             ))
 
         if not robots_info.get("exists"):
-            rule = get_rule_by_id("robots_txt")
-            issues.append(SEOIssue(
-                id="missing_robots_txt",
-                category=IssueCategory.TECHNICAL,
-                severity=Severity.MEDIUM,
-                page_url=site_url,
-                message="فایل robots.txt پیدا نشد",
-                recommendation=rule["fix"] if rule else "robots.txt بسازید",
-                why=rule["why"] if rule else "",
+            issues.append(self._make_issue(
+                "missing_robots_txt", IssueCategory.TECHNICAL, Severity.MEDIUM,
+                site_url, "فایل robots.txt پیدا نشد", "robots.txt بسازید", rule_id="robots_txt",
             ))
 
         if not sitemap_info.get("exists"):
-            rule = get_rule_by_id("sitemap")
-            issues.append(SEOIssue(
-                id="missing_sitemap",
-                category=IssueCategory.TECHNICAL,
-                severity=Severity.HIGH,
-                page_url=site_url,
-                message="XML Sitemap پیدا نشد",
-                recommendation=rule["fix"] if rule else "sitemap.xml بسازید",
-                why=rule["why"] if rule else "",
+            issues.append(self._make_issue(
+                "missing_sitemap", IssueCategory.TECHNICAL, Severity.HIGH,
+                site_url, "XML Sitemap پیدا نشد", "sitemap.xml بسازید", rule_id="sitemap",
             ))
 
         return issues
@@ -124,15 +134,9 @@ class SEOAnalyzer:
             ))
 
         if not page.title:
-            rule = get_rule_by_id("title_tag")
-            issues.append(SEOIssue(
-                id="missing_title",
-                category=IssueCategory.ON_PAGE,
-                severity=Severity.CRITICAL,
-                page_url=page.url,
-                message="Title tag وجود ندارد",
-                recommendation=rule["fix"] if rule else "title اضافه کنید",
-                why=rule["why"] if rule else "",
+            issues.append(self._make_issue(
+                "missing_title", IssueCategory.ON_PAGE, Severity.CRITICAL,
+                page.url, "Title tag وجود ندارد", "title اضافه کنید", rule_id="title_tag",
             ))
         elif len(page.title) < self.TITLE_MIN:
             issues.append(SEOIssue(
@@ -299,14 +303,7 @@ class SEOAnalyzer:
         return issues
 
     def _prioritize_actions(self, issues: list[SEOIssue]) -> list[SEOAction]:
-        severity_order = {
-            Severity.CRITICAL: 0,
-            Severity.HIGH: 1,
-            Severity.MEDIUM: 2,
-            Severity.LOW: 3,
-            Severity.INFO: 4,
-        }
-        sorted_issues = sorted(issues, key=lambda i: severity_order[i.severity])
+        sorted_issues = sorted(issues, key=lambda i: SEVERITY_ORDER[i.severity])
 
         actions = []
         seen_ids: set[str] = set()

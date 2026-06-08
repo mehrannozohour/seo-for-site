@@ -1,4 +1,5 @@
 from seo_agent.models import AuditResult, Severity
+from seo_agent.utils import SEVERITY_LABELS, count_issues_by_severity
 
 
 def split_message(text: str, limit: int = 4000) -> list[str]:
@@ -22,9 +23,7 @@ def split_message(text: str, limit: int = 4000) -> list[str]:
 def format_audit_summary(result: AuditResult, trend: str = "") -> str:
     score_emoji = "🟢" if result.score >= 70 else "🟡" if result.score >= 40 else "🔴"
 
-    severity_counts: dict[str, int] = {}
-    for issue in result.issues:
-        severity_counts[issue.severity.value] = severity_counts.get(issue.severity.value, 0) + 1
+    severity_counts = count_issues_by_severity(result.issues)
 
     lines = [
         f"{score_emoji} نتیجه SEO Audit",
@@ -40,13 +39,7 @@ def format_audit_summary(result: AuditResult, trend: str = "") -> str:
     if severity_counts:
         lines.append("")
         lines.append("خلاصه مشکلات:")
-        labels = {
-            "critical": "🔴 بحرانی",
-            "high": "🟠 مهم",
-            "medium": "🔵 متوسط",
-            "low": "⚪ کم",
-        }
-        for key, label in labels.items():
+        for key, label in SEVERITY_LABELS.items():
             if key in severity_counts:
                 lines.append(f"  {label}: {severity_counts[key]}")
 

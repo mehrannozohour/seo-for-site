@@ -1,6 +1,5 @@
 import asyncio
 import logging
-import re
 from dataclasses import dataclass
 
 from telegram import ReplyKeyboardMarkup, ReplyKeyboardRemove, Update
@@ -21,6 +20,7 @@ from seo_agent.integrations.telegram.formatter import (
     format_strategy,
     split_message,
 )
+from seo_agent.utils import looks_like_url, normalize_url
 
 logger = logging.getLogger(__name__)
 
@@ -64,11 +64,9 @@ def _normalize_url(text: str) -> str | None:
     text = text.strip()
     if not text:
         return None
-    if text.startswith(("http://", "https://")):
-        return text.rstrip("/")
-    if re.match(r"^[\w.-]+\.[a-z]{2,}", text, re.I):
-        return f"https://{text.rstrip('/')}"
-    return None
+    if not looks_like_url(text):
+        return None
+    return normalize_url(text)
 
 
 async def _reply(update: Update, text: str, **kwargs) -> None:
